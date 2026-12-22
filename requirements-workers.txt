@@ -1,0 +1,5 @@
+aio-pika==10.2.3
+asyncpg==0.32.0
+python-dotenv==1.2.4
+pymongo==4.20.2
+clickhouse-connect[async]>=1,<2

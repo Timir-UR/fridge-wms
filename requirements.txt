@@ -1,0 +1,2 @@
+-r requirements-workers.txt
+aiogram==3.34.0

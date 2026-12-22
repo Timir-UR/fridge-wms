@@ -1,0 +1,6 @@
+*
+!Dockerfile
+!requirements-workers.txt
+!worker.py
+!outbox_sender.py
+!clickhouse_worker.py
