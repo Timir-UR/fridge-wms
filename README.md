@@ -189,16 +189,7 @@ docker compose exec -T mongodb mongosh fridge_wms --quiet --eval 'db.consumption
 docker compose exec -T clickhouse clickhouse-client --query "SELECT * FROM default.consumption_events ORDER BY occurred_at DESC LIMIT 5"
 ```
 
-Две дополнительные проверки запускайте на тестовых базах. Они создают продукты, а первая также создаёт событие списания.
-
-```powershell
-.\venv\Scripts\python.exe check_duplicate.py
-.\venv\Scripts\python.exe check_transfer_recovery.py
-```
-
-[Первая проверка](check_duplicate.py) одновременно отправляет два запроса с одним ключом. Из пяти единиц должно остаться четыре. [Вторая](check_transfer_recovery.py) воспроизводит сбой между вставкой товара в целевую базу и обновлением статуса в исходной. Повторное завершение [перемещения](transfers.py) не должно добавить товар ещё раз.
-
-### Повторный запуск
+## Повторный запуск
 
 Остановите бота через `Ctrl+C`, затем выполните `docker compose stop`. Если контейнеры и тома сохранены, для следующего запуска достаточно двух команд. Дождитесь готовности сервисов перед запуском Python.
 
@@ -208,3 +199,31 @@ docker compose start
 ```
 
 После изменения кода воркеров повторите сборку и запуск из шага 5. SQL-файлы PostgreSQL повторно применять не нужно.
+
+## Интеграционные тесты
+
+В [test_products.py](test_products.py) два сценария для PostgreSQL.
+
+| Тест | Что проверяет |
+| --- | --- |
+| `test_duplicate_consumption` | Два конкурентных запроса с одним `request_key` приводят к одному списанию. Из пяти единиц остаётся четыре. |
+| `test_transfer_recovery` | Товар уже в морозильнике, а в холодильнике перенос ещё помечен как `pending`. Обратный перенос завершает первый. Повтор старой доставки оставляет две единицы в холодильнике и ни одной в морозильнике. |
+
+Подготовьте `venv` и `.env` по шагу 1. Установите тестовые зависимости и запустите оба сервера PostgreSQL. Для тестов не требуется запускать Telegram-бота или воркеры.
+
+```powershell
+.\venv\Scripts\python.exe -m pip install pytest==9.2.0 pytest-asyncio==1.5.0
+docker compose up -d postgres_fridge postgres_freezer
+docker compose exec -T postgres_fridge pg_isready -U fridge -d postgres
+docker compose exec -T postgres_freezer pg_isready -U fridge -d postgres
+```
+
+Когда оба сервера ответят `accepting connections`, запустите тесты из корня проекта.
+
+```powershell
+.\venv\Scripts\python.exe -m pytest -v test_products.py
+```
+
+Ожидаемый результат при успешном запуске обоих тестов — `2 passed`.
+
+[Фикстуры](conftest.py) используют адрес и порты из `.env`. Пользователю PostgreSQL нужно право создавать базы данных. За одну сессию pytest создаёт две временные базы с уникальными именами и сам формирует в них таблицы. Для каждого теста открываются новые пулы подключений. После теста фикстура очищает временные таблицы через `TRUNCATE ... RESTART IDENTITY`, а при завершении сессии удаляет обе временные базы. Данные в `fridge_wms` тесты не изменяют.

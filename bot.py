@@ -1,6 +1,5 @@
 import asyncio
 import os
-import aio_pika
 from aiogram import Bot, Dispatcher
 from aiogram.filters import CommandStart, Command
 from products import get_products, add_product, find_products_by_name, consume_product, get_expiring_products
@@ -16,7 +15,6 @@ from aiogram.types import CallbackQuery
 from products import consume_product_once
 from transfers import start_transfer, complete_transfer, finish_previous_transfer
 from uuid import NAMESPACE_URL, uuid5
-from events import publish_consumed
 from datetime import datetime, timezone
 import clickhouse_connect
 from pymongo import AsyncMongoClient
@@ -406,29 +404,20 @@ async def main():
                 1: freezer_pool,
             }
             router = ShardRouter(pools)
-            connection = await aio_pika.connect(
-                host=os.environ["RABBITMQ_HOST"],
-                port=int(os.environ["RABBITMQ_PORT"]),
-                login=os.environ["RABBITMQ_USER"],
-                password=os.environ["RABBITMQ_PASSWORD"],
-            )
 
-            async with connection:
-                rabbit_channel = await connection.channel()
-                mongo = AsyncMongoClient(
-                    "mongodb://127.0.0.1:27017",
-                    serverSelectionTimeoutMS=5000,
+            mongo = AsyncMongoClient(
+                "mongodb://127.0.0.1:27017",
+                serverSelectionTimeoutMS=5000,
+            )
+            history = mongo["fridge_wms"]["consumption_history"]
+            try:
+                await dp.start_polling(
+                    bot,
+                    shard_router=router,
+                    consumption_history=history,
                 )
-                history = mongo["fridge_wms"]["consumption_history"]
-                try:
-                    await dp.start_polling(
-                  bot,
-                        shard_router=router,
-                        rabbit_channel=rabbit_channel,
-                        consumption_history=history,
-                )
-                finally:
-                    await mongo.close()
+            finally:
+                await mongo.close()
 
 
 if __name__ == "__main__":
